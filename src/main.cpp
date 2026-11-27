@@ -28,7 +28,6 @@ int main() {
                 break;
             case 'r':
             case ERR: // timeout: frissiti a meresi adatokat
-                wm.refreshStats();
                 break;
             case KEY_RESIZE:
                 wm.handleResize();
