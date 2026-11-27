@@ -34,6 +34,7 @@ struct WorkspaceConfig {
     bool show_borders = true;
     bool dirty = true;
     std::vector<WINDOW*> windows;
+    int terminalH = 8;
 };
 
 class WorkspaceManager {
