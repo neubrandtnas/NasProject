@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pty_terminal.hpp"
+
 #include <cstddef>
 #include <ncurses.h>
 #include <string>
@@ -11,21 +13,6 @@ enum class WorkspaceId {
     Storage = 2
 };
 
-struct SystemStats {
-    double load1 = 0.0;
-    double load5 = 0.0;
-    double load15 = 0.0;
-    long uptime_sec = 0;
-    long mem_total_kb = 0;
-    long mem_avail_kb = 0;
-    long swap_total_kb = 0;
-    long swap_free_kb = 0;
-    std::string mount_path = "/";
-    double disk_total_gb = 0.0;
-    double disk_free_gb = 0.0;
-    double disk_used_pct = 0.0;
-};
-
 struct WorkspaceConfig {
     WorkspaceId id = WorkspaceId::Grid;
     std::string name;
@@ -34,7 +21,6 @@ struct WorkspaceConfig {
     bool show_borders = true;
     bool dirty = true;
     std::vector<WINDOW*> windows;
-    int terminalH = 8;
 };
 
 class WorkspaceManager {
@@ -47,17 +33,32 @@ public:
 
     void nextWorkspace();
     void prevWorkspace();
-    void refreshStats();
     void handleResize();
     void draw();
+
+    void toggleTerminalVisible();
+    bool isTerminalVisible() const { return show_terminal_; }
+
+    void toggleTerminalFocus();
+    bool isTerminalFocused() const { return term_focus_ && show_terminal_; }
+
+    void sendToTerminal(int ch);
+    void pollTerminal();
 
 private:
     std::vector<WorkspaceConfig> workspaces_;
     std::size_t active_index_ = 0;
-    SystemStats stats_;
+
+    WINDOW* term_win_ = nullptr;
+    PtyTerminal term_;
+    bool show_terminal_ = true;
+    int term_height_ = 8;
+    bool term_focus_ = false;
 
     void createWindows();
     void destroyWindows();
+    void createBottomTerminal(int rows, int cols);
+    void destroyBottomTerminal();
     void clearAndBox(WINDOW* win, bool border);
     void drawTopBar(WINDOW* win, const WorkspaceConfig& ws);
     void drawGridWorkspace(WorkspaceConfig& ws);

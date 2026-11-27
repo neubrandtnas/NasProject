@@ -16,6 +16,18 @@ int main() {
 
     int ch = 0;
     while ((ch = getch()) != 'q') {
+        if (ch == KEY_F(3)) {
+            wm.toggleTerminalVisible();
+            continue;
+        }
+        if (ch == KEY_F(2)) {
+            wm.toggleTerminalFocus();
+            continue;
+        }
+        if (wm.isTerminalFocused()) {
+            wm.sendToTerminal(ch);
+            continue;
+        }
         switch (ch) {
             case '\t':
             case 'n':
@@ -26,6 +38,7 @@ int main() {
             case KEY_LEFT:
                 wm.prevWorkspace();
                 break;
+            
             case 'r':
             case ERR: // timeout: frissiti a meresi adatokat
                 break;

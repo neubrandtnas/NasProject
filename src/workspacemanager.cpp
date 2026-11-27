@@ -4,11 +4,11 @@
 
 WorkspaceManager::WorkspaceManager() {
     workspaces_.push_back(WorkspaceConfig{
-        WorkspaceId::Grid, "FourGrid", 4, 0.5, true, true, {},8});
+        WorkspaceId::Grid, "FourGrid", 4, 0.5, true, true, {}});
     workspaces_.push_back(WorkspaceConfig{
-        WorkspaceId::Split, "Half", 4, 0.45, true, true, {},8});
+        WorkspaceId::Split, "Half", 4, 0.45, true, true, {}});
     workspaces_.push_back(WorkspaceConfig{
-        WorkspaceId::Storage, "Storage", 4, 0.5, true, true, {},8});
+        WorkspaceId::Storage, "Storage", 4, 0.5, true, true, {}});
 
     createWindows();
 }
@@ -17,15 +17,49 @@ WorkspaceManager::~WorkspaceManager() {
     destroyWindows();
 }
 
+void WorkspaceManager::createBottomTerminal(int rows, int cols) {
+    destroyBottomTerminal();
+    if (!show_terminal_ || rows < 6 || cols < 10) {
+        return;
+    }
+
+    int h = std::clamp(term_height_, 4, std::max(4, rows / 2));
+    int y = rows - h;
+    term_win_ = newwin(h, cols, y, 0);
+
+    int inner_h = std::max(1, h - 2); // box keret miatt
+    int inner_w = std::max(1, cols - 2);
+
+    if (!term_.isRunning()) {
+        term_.start(inner_h, inner_w);
+    } else {
+        term_.resize(inner_h, inner_w);
+    }
+}
+
+void WorkspaceManager::destroyBottomTerminal() {
+    if (term_win_ != nullptr) {
+        delwin(term_win_);
+        term_win_ = nullptr;
+    }
+}
+
 void WorkspaceManager::createWindows() {
     int rows = 0;
     int cols = 0;
     getmaxyx(stdscr, rows, cols);
 
+    int reserved_bottom = 0;
+    if (show_terminal_ && rows >= 8) {
+        reserved_bottom = std::clamp(term_height_, 4, std::max(4, rows / 2));
+    }
+
+    int avail_h = std::max(5, rows - reserved_bottom);
+
     for (auto& ws : workspaces_) {
         ws.windows.clear();
-        int top_h = std::clamp(ws.top_bar_height, 3, std::max(3, rows - 2));
-        int body_h = std::max(2, rows - top_h);
+        int top_h = std::clamp(ws.top_bar_height, 3, std::max(3, avail_h - 2));
+        int body_h = std::max(2, avail_h - top_h);
 
         ws.windows.push_back(newwin(top_h, cols, 0, 0));
 
@@ -55,9 +89,12 @@ void WorkspaceManager::createWindows() {
 
         ws.dirty = true;
     }
+
+    createBottomTerminal(rows, cols);
 }
 
 void WorkspaceManager::destroyWindows() {
+    destroyBottomTerminal();
     for (auto& ws : workspaces_) {
         for (WINDOW* win : ws.windows) {
             if (win != nullptr) {
@@ -94,15 +131,63 @@ void WorkspaceManager::prevWorkspace() {
     workspaces_[active_index_].dirty = true;
 }
 
+void WorkspaceManager::toggleTerminalVisible() {
+    show_terminal_ = !show_terminal_;
+    if (!show_terminal_) {
+        term_focus_ = false;
+    }
+    destroyWindows();
+    createWindows();
+}
+
+void WorkspaceManager::toggleTerminalFocus() {
+    if (!show_terminal_) {
+        return;
+    }
+    term_focus_ = !term_focus_;
+    if (!workspaces_.empty()) {
+        workspaces_[active_index_].dirty = true;
+    }
+}
+
+void WorkspaceManager::sendToTerminal(int ch) {
+    if (!show_terminal_ || !term_.isRunning()) {
+        return;
+    }
+    if (ch == KEY_ENTER || ch == '\n' || ch == '\r') {
+        char nl = '\n';
+        term_.sendInput(&nl, 1);
+    } else if (ch == KEY_BACKSPACE || ch == 127) {
+        char bs = 127;
+        term_.sendInput(&bs, 1);
+    } else if (ch >= 0 && ch <= 255) {
+        char c = static_cast<char>(ch);
+        term_.sendInput(&c, 1);
+    }
+}
+
+void WorkspaceManager::pollTerminal() {
+    if (!show_terminal_) {
+        return;
+    }
+    if (term_.pollOutput() && term_win_ != nullptr) {
+        term_.renderInto(term_win_, true);
+    }
+}
+
 void WorkspaceManager::handleResize() {
     destroyWindows();
     createWindows();
 }
 
 void WorkspaceManager::drawTopBar(WINDOW* win, const WorkspaceConfig& ws) {
-    mvwprintw(win, 1, 2, "NasProject | Oldal %zu/%zu: %s",
-              active_index_ + 1, workspaces_.size(), ws.name.c_str());
-    mvwprintw(win, 2, 2, "TAB/n/p: lapozas | q: kilepes");
+    mvwprintw(win, 1, 2, "NasProject | Oldal %zu/%zu: %s | Term: %s | Fokus: %s",
+              active_index_ + 1,
+              workspaces_.size(),
+              ws.name.c_str(),
+              show_terminal_ ? "LATSZIK" : "REJTVE",
+              isTerminalFocused() ? "TERMINAL" : "OLDAL");
+    mvwprintw(win, 2, 2, "TAB/n/p: oldal | F3: term ki/be | F2: term fokus | q: kilepes");
 
     int top_bar_w = getmaxx(win);
     mvwprintw(win, 2, top_bar_w / 2, "Verzio: beta");
@@ -168,24 +253,24 @@ void WorkspaceManager::drawStorageWorkspace(WorkspaceConfig& ws) {
 }
 
 void WorkspaceManager::draw() {
-    if (workspaces_.empty()) {
-        return;
+    if (!workspaces_.empty()) {
+        WorkspaceConfig& current = workspaces_[active_index_];
+        if (current.dirty) {
+            switch (current.id) {
+                case WorkspaceId::Grid:
+                    drawGridWorkspace(current);
+                    break;
+                case WorkspaceId::Split:
+                    drawSplitWorkspace(current);
+                    break;
+                case WorkspaceId::Storage:
+                    drawStorageWorkspace(current);
+                    break;
+            }
+        }
     }
 
-    WorkspaceConfig& current = workspaces_[active_index_];
-    if (!current.dirty) {
-        return;
-    }
-
-    switch (current.id) {
-        case WorkspaceId::Grid:
-            drawGridWorkspace(current);
-            break;
-        case WorkspaceId::Split:
-            drawSplitWorkspace(current);
-            break;
-        case WorkspaceId::Storage:
-            drawStorageWorkspace(current);
-            break;
+    if (show_terminal_ && term_win_ != nullptr) {
+        term_.renderInto(term_win_, true);
     }
 }
